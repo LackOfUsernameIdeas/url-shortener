@@ -1,8 +1,9 @@
+import 'dotenv/config';
 import { Pool } from "pg";
 export default new Pool({
-    host: 'localhost',
-    port: 5433,
-    user: 'postgres',
-    password: 'test123',
-    database: 'url_shortener'
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT),
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME
 });
