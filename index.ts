@@ -10,14 +10,34 @@ app.use(cookieParser());
 
 const port = 3000;
 
+const requireLogin: express.RequestHandler = (req, res, next) => {
+    const token = req.cookies.session;
+
+    pool.query('SELECT user_id FROM sessions WHERE token = $1 AND expires_at > now()', [token])
+        .then((result) => {
+            if (result.rows.length == 0) {
+                res.status(401).json({ error: 'Please log in' });
+                return;
+            }
+
+            res.locals.userId = result.rows[0].user_id;
+            next();
+        })
+        .catch((err) => {
+            console.error(err);
+            res.sendStatus(500);
+        })
+};
+
 app.get('/health', (req, res) => {
     pool.query('SELECT 1')
         .then(() => res.sendStatus(200))
         .catch(() => res.sendStatus(500));
 });
 
-app.post('/links', (req, res) => {
+app.post('/links', requireLogin, (req, res) => {
     const url = req.body?.url;
+    const user_id = res.locals.userId;
 
     if (!URL.canParse(url) || !(["http:", "https:"].includes(new URL(url).protocol))){
         res.status(400).json({ error: 'Invalid URL' })
@@ -26,9 +46,42 @@ app.post('/links', (req, res) => {
 
     const code = randomBytes(5).toString('base64url');
 
-    pool.query('INSERT INTO links (code, original_url) VALUES ($1, $2)', [code, url])
+    pool.query('INSERT INTO links (code, original_url, user_id) VALUES ($1, $2, $3)', [code, url, user_id])
         .then(() => res.status(201).json({ url, code }))
-        .catch(() => res.sendStatus(500));
+        .catch((err) => {
+            console.error(err);
+            res.sendStatus(500);
+        })
+});
+
+app.get('/links', requireLogin, (req, res) => {
+    const user_id = res.locals.userId;
+
+    pool.query('SELECT * FROM links WHERE user_id = $1', [user_id])
+        .then((result) => res.status(200).json({ result: result.rows }))
+        .catch((err) => {
+            console.error(err);
+            res.sendStatus(500);
+        })
+});
+
+app.delete('/links/:id', requireLogin, (req, res) => {
+    const user_id = res.locals.userId;
+    const id = req.params.id;
+
+    pool.query('DELETE FROM links WHERE id = $1 AND user_id = $2', [id, user_id])
+        .then((result) => {
+            if (result.rowCount == 0) {
+                res.sendStatus(404);
+                return;
+            }
+
+            res.sendStatus(204);
+        })
+        .catch((err) => {
+            console.error(err);
+            res.sendStatus(500);
+        })
 });
 
 app.post('/register', (req, res) => {
